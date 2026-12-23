@@ -1,4 +1,7 @@
 (() => {
+  const HOST_ID = "ocr-scanner-host";
+  const SHIELDED_EVENTS = ["keydown", "keypress", "keyup", "beforeinput", "paste", "copy", "cut", "focus", "focusin", "focusout"];
+
   window.__ocrHotkeyCleanup?.();
   const runtime = chrome.runtime;
 
@@ -26,6 +29,15 @@
     } catch (error) {}
   };
 
+  const shield = (event) => {
+    if (event.key === "Escape") return;
+    if (event.composedPath().some((node) => node.id === HOST_ID)) event.stopImmediatePropagation();
+  };
+
   window.addEventListener("keydown", onKeyDown, true);
-  window.__ocrHotkeyCleanup = () => window.removeEventListener("keydown", onKeyDown, true);
+  SHIELDED_EVENTS.forEach((type) => window.addEventListener(type, shield, true));
+  window.__ocrHotkeyCleanup = () => {
+    window.removeEventListener("keydown", onKeyDown, true);
+    SHIELDED_EVENTS.forEach((type) => window.removeEventListener(type, shield, true));
+  };
 })();

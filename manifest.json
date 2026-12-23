@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OCR Scanner Extension",
-  "version": "3.0.0",
+  "version": "1.0.0",
   "description": "Capture any area of the page and extract text offline in the languages you download.",
   "minimum_chrome_version": "116",
   "permissions": ["scripting", "storage", "offscreen", "clipboardWrite", "unlimitedStorage"],

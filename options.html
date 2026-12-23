@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCR Scanner Extension settings</title>
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body class="page">
+<header>
+  <img src="icons/icon48.png" width="44" height="44" alt="">
+  <div>
+    <h1>OCR Scanner Extension</h1>
+    <p>Copy text from anything on your screen</p>
+  </div>
+</header>
+
+<main>
+<div class="side">
+  <section id="speed" class="speed" data-level="fast" aria-live="polite">
+    <p class="speed-label">Scanning speed</p>
+    <p id="speed-value" class="speed-value">Fastest</p>
+    <div class="meter" aria-hidden="true"><i></i><i></i><i></i></div>
+    <p class="speed-help">less languages = faster scanning.</p>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <div class="card">
+      <label class="item">
+        <span>Auto copy</span>
+        <span class="switch"><input type="checkbox" id="auto"></span>
+      </label>
+      <div class="item">
+        <span>Auto close</span>
+        <div class="select"><select id="close" aria-label="Auto close"></select></div>
+      </div>
+      <div class="item">
+        <span>Shortcut</span>
+        <button id="hotkey" class="chip" title="Click to change"></button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="content">
+  <section id="history-section">
+    <div class="bar">
+      <h2>Scan history <span id="history-count" class="count"></span></h2>
+      <button type="button" class="chip" id="history-clear" hidden>Clear all</button>
+    </div>
+    <p class="hint">Click an entry to copy it. When the limit is reached, the oldest entry is deleted.</p>
+    <div id="history-limits" class="limits" role="group" aria-label="History limit"></div>
+    <p id="history-size" class="hint"></p>
+    <ul id="history" class="card scroll"></ul>
+  </section>
+
+  <section>
+    <div class="bar">
+      <h2>Your languages <span id="count" class="count"></span></h2>
+      <button type="button" class="chip" id="add-open" aria-haspopup="dialog">+ Add language</button>
+    </div>
+    <p class="hint">Turn on only what you need. The language is detected for you.</p>
+    <ul id="installed" class="card"></ul>
+  </section>
+
+</div>
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <div class="bar">
+    <h2 id="add-title">Add language</h2>
+    <button type="button" class="chip" id="add-close">Close</button>
+  </div>
+  <p class="hint">Download once, then use without internet.</p>
+  <p id="offline" class="alert" role="alert" hidden>You are offline. Connect to the internet to download.</p>
+  <input type="search" id="search" placeholder="Search language" aria-label="Search language" autocomplete="off">
+  <ul id="available" class="card scroll"></ul>
+</dialog>
+</main>
+
+<footer>
+  <p>This extension is 100% free and open source, without any limitations.</p>
+  <p>Source code: <a href="https://github.com/its-scarface" target="_blank" rel="noopener">github.com/its-scarface</a></p>
+</footer>
+
+<script src="config.js"></script>
+<script src="options.js"></script>
+<script src="history.js"></script>
+<script src="history-ui.js"></script>
+<script src="add-language.js"></script>
+</body>
+</html>

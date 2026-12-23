@@ -5,6 +5,7 @@ const OFFSCREEN_URL = "offscreen.html";
 
 const PROGRESS_STEP = 5;
 const pending = new Map();
+const capturing = new Set();
 const progress = {};
 const ready = chrome.storage.local.remove("downloads");
 
@@ -81,8 +82,7 @@ async function getActiveTab() {
   return tab;
 }
 
-async function openViewerFallback(tab) {
-  const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+async function openViewerFallback(tab, image) {
   await chrome.storage.session.set({ [VIEWER_STORAGE_KEY]: image });
   await chrome.tabs.create({ url: chrome.runtime.getURL("viewer.html"), index: tab.index + 1 });
 }
@@ -96,15 +96,25 @@ async function flagError() {
 async function startCapture(knownTab) {
   const tab = knownTab || (await getActiveTab());
   if (!tab || tab.id === undefined) return;
+  if (capturing.has(tab.id)) return;
+  capturing.add(tab.id);
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["config.js", "content.js"] });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { window.__ocrStart(); } });
-  } catch (error) {
+    const target = { tabId: tab.id };
+    const [prepared] = await chrome.scripting
+      .executeScript({ target, func: () => window.__ocrPrepare?.() })
+      .catch(() => []);
+    if (prepared?.result === false) return;
+    const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
     try {
-      await openViewerFallback(tab);
-    } catch (fallbackError) {
-      await flagError();
+      await chrome.scripting.executeScript({ target, files: ["config.js", "content.js"] });
+      await chrome.scripting.executeScript({ target, func: (shot) => { window.__ocrStart(shot); }, args: [image] });
+    } catch (error) {
+      await openViewerFallback(tab, image);
     }
+  } catch (error) {
+    await flagError();
+  } finally {
+    capturing.delete(tab.id);
   }
 }
 
@@ -132,14 +142,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "start") {
     startCapture(sender.tab).then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (message.type === "capture") {
-    chrome.tabs
-      .captureVisibleTab(sender.tab.windowId, { format: "png" })
-      .then((image) => sendResponse({ image }))
-      .catch((error) => sendResponse({ error: String(error) }));
     return true;
   }
 

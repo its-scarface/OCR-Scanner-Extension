@@ -22,6 +22,8 @@
   const DARK_LUMINANCE_LIMIT = 118;
   const COPIED_FEEDBACK_MS = 1600;
   const MAX_Z_INDEX = 2147483647;
+  const HOST_STYLE = "all:initial!important;display:block!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:visible!important;z-index:2147483647!important;";
+  const ISOLATED_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "touchstart", "touchend", "wheel", "focusin", "focusout", "keydown", "keyup", "keypress"];
 
   const ICONS = {
     close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
@@ -57,6 +59,7 @@
     }
     [hidden] { display: none !important; }
 
+    .frozen { position: fixed; left: 0; top: 0; display: block; pointer-events: none; user-select: none; }
     .overlay { position: fixed; inset: 0; cursor: crosshair; pointer-events: auto; background: rgba(0,0,0,.25); user-select: none; -webkit-user-select: none; touch-action: none; }
     .overlay.dragging { background: transparent; }
     .box { position: fixed; display: none; border: calc(2px * var(--z)) solid var(--inverse-primary, #d0bcff); border-radius: 2px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.5); pointer-events: none; }
@@ -181,12 +184,15 @@
 
   function buildUi() {
     if (state.ui) return state.ui;
-    const host = document.createElement("div");
+    const host = document.createElement("dialog");
     host.id = "ocr-scanner-host";
-    const shadow = host.attachShadow({ mode: "closed" });
+    const root = document.createElement("div");
+    host.appendChild(root);
+    const shadow = root.attachShadow({ mode: "closed" });
     shadow.innerHTML = `
       <style>${STYLES}</style>
       <div class="layer">
+        <img class="frozen" alt="" hidden>
         <div class="overlay" hidden><div class="hint">Drag to select an area</div></div>
         <div class="box"></div>
         <section class="panel" hidden>
@@ -214,6 +220,7 @@
       host,
       shadow,
       layer: q(".layer"),
+      frozen: q(".frozen"),
       overlay: q(".overlay"),
       box: q(".box"),
       panel: q(".panel"),
@@ -254,9 +261,43 @@
       updateCopyLabel();
     });
 
-    document.documentElement.appendChild(host);
+    ISOLATED_EVENTS.forEach((type) => {
+      host.addEventListener(type, (event) => event.stopPropagation());
+    });
+    host.addEventListener("cancel", (event) => event.preventDefault());
+
     state.ui = ui;
     return ui;
+  }
+
+  function mount(modal) {
+    const { host } = state.ui;
+    if (host.open) host.close();
+    if (host.matches("[popover]:popover-open")) host.hidePopover();
+    host.removeAttribute("popover");
+    const pageModal = [...document.querySelectorAll("dialog:modal")].filter((item) => item !== host).pop();
+    const parent = (!modal && pageModal) || document.documentElement;
+    parent.appendChild(host);
+    host.style.cssText = `${HOST_STYLE}pointer-events:${modal ? "auto" : "none"}!important;`;
+    if (modal) {
+      host.showModal();
+    } else {
+      host.setAttribute("popover", "manual");
+      host.showPopover();
+    }
+  }
+
+  async function prepare() {
+    if (state.busy) return false;
+    if (!state.ui?.host.isConnected) return true;
+    closePanel(true);
+    clearTimeout(state.toastTimer);
+    state.ui.toast.classList.remove("show");
+    state.ui.host.remove();
+    await nextFrame();
+    await nextFrame();
+    await delay(HIDE_DELAY_MS);
+    return true;
   }
 
   function syncControls() {
@@ -429,11 +470,19 @@
     });
   }
 
-  async function takeScreenshot() {
-    if (window.__OCR_SOURCE) return window.__OCR_SOURCE;
-    const response = await chrome.runtime.sendMessage({ type: "capture" });
-    if (!response || response.error) throw new Error((response && response.error) || "Screenshot failed");
-    return response.image;
+  async function freeze(screenshot) {
+    const { frozen } = state.ui;
+    frozen.src = screenshot;
+    await frozen.decode();
+    frozen.style.width = `${window.innerWidth}px`;
+    frozen.style.height = `${window.innerHeight}px`;
+    frozen.hidden = false;
+  }
+
+  function unfreeze() {
+    const { frozen } = state.ui;
+    frozen.hidden = true;
+    frozen.removeAttribute("src");
   }
 
   function loadImage(src) {
@@ -608,42 +657,40 @@
       updateCopyLabel();
     }
 
-    if (action === "again") start();
+    if (action === "again") {
+      if (window.__OCR_SOURCE) start(window.__OCR_SOURCE);
+      else chrome.runtime.sendMessage({ type: "start" });
+    }
   }
 
-  async function start() {
+  async function start(screenshot) {
     if (state.busy) return;
     state.busy = true;
     try {
-      await loadSettings();
       const ui = buildUi();
-      syncControls();
-      await applyZoom();
       clearTimeout(state.toastTimer);
       ui.toast.classList.remove("show");
       state.touched = false;
       closePanel(true);
+      await freeze(screenshot);
+      const selection = selectRegion();
+      mount(true);
+      applyZoom();
+      const settings = loadSettings().then(syncControls);
 
-      const rect = await selectRegion();
+      const rect = await selection;
+      unfreeze();
+      mount(false);
       if (!rect) return;
 
-      ui.host.style.display = "none";
-      await nextFrame();
-      await nextFrame();
-      await delay(HIDE_DELAY_MS);
-
-      let screenshot;
-      try {
-        screenshot = await takeScreenshot();
-      } finally {
-        ui.host.style.display = "";
-      }
-
+      await settings;
       state.croppedImage = await cropAndPrepare(screenshot, rect);
       await runOcr();
     } catch (error) {
       const ui = buildUi();
-      ui.host.style.display = "";
+      ui.overlay.hidden = true;
+      unfreeze();
+      mount(false);
       showPanel();
       setReadyView((error && error.message) || String(error), true);
     } finally {
@@ -651,5 +698,6 @@
     }
   }
 
+  window.__ocrPrepare = prepare;
   window.__ocrStart = start;
 })();

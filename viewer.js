@@ -8,7 +8,7 @@ async function init() {
   element.src = image;
   await element.decode();
   window.__OCR_SOURCE = image;
-  window.__ocrStart();
+  window.__ocrStart(image);
 }
 
 init();
